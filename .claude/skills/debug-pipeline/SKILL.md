@@ -1,0 +1,183 @@
+---
+name: debug-pipeline
+description: "Use when a REST API pipeline run failed or loaded the wrong data: an exception in the run, failed load jobs, missing credentials, empty or partial tables, for the cause found from the trace and the load packages of the run, and its fix. Not for a failure inside a verified source (troubleshoot-verified-source)."
+argument-hint: "[pipeline-name] [issue]"
+---
+
+# Debug a dlt pipeline
+
+**Essential Reading** https://dlthub.com/docs/reference/explainers/how-dlt-works
+
+Parse `$ARGUMENTS`:
+- `pipeline-name` (optional): the dlt pipeline name. If omitted, infer from session context. If ambiguous, ask the user and stop.
+- `hints` (optional, after `--`): specific issue to investigate
+
+## Before debugging: increase verbosity
+
+Always do this first before any pipeline debugging:
+
+**IMPORTANT:** Before making changes, note the current values in config files and pipeline code so you can restore them exactly. You are changing the user's files — only revert what YOU changed.
+
+1. **Set log level to INFO** in `.dlt/config.toml`:
+   ```toml
+   [runtime]
+   log_level="INFO"
+   ```
+
+2. **Show HTTP error response bodies** (hidden by default!):
+   ```toml
+   [runtime]
+   http_show_error_body = true
+   ```
+
+3. **Add progress logging** to the `dlt.pipeline()` call (NOT `pipeline.run()` — that argument doesn't exist):
+   ```python
+   pipeline = dlt.pipeline(..., progress="log")
+   ```
+
+This shows HTTP requests being made, data extracted, pagination steps, and normalize/load progress. Essential for diagnosing any issue.
+**Essential reading if problems PERSIST**: https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api/advanced.md
+
+## Run the pipeline
+
+```
+uv run python <source>_pipeline.py
+```
+
+Common exceptions and what they mean:
+- `ConfigFieldMissingException` - config / secrets are missing. inspect exception message
+- `PipelineStepFailed` - pipeline failed in one of the steps (`.step` names it). inspect exception trace to find a root cause. find **load_id** to identify load package that failed
+
+In extract step most of the exceptions are coming from source/resource code that you wrote!
+
+### The pipeline uses a verified source
+
+A verified source lives in its own `<source>/` folder, which `dlthub pipeline init` created. When the failure comes
+from the source (its code, its arguments or the system that it reads), use `troubleshoot-verified-source` first: it
+reads the maintenance notes of the source and checks whether a newer version has the fix. If the source makes HTTP
+calls with dlt's `requests` helper or `RESTClient`, the sections below on retries, rate limits and pagination apply
+to it too.
+
+### First run of the pipeline
+
+**Suggest to run** the pipeline before asking the user to fill in credentials:
+
+Expected: a `ConfigFieldMissingException` or `401 Unauthorized` error confirming:
+- The pipeline structure is correct
+- Config/secrets resolution is wired up properly
+- The right API endpoint is being hit
+
+Tell the user what credentials to fill in and how to get them. If credentials are unknown, research the data source (web search for API docs, auth setup guides — similar to what `find-source` does).
+
+After any run (success or failure), use the dlthub CLI for inspection:
+
+### Pipeline appears stuck / runs too long
+
+A pipeline that runs for a long time is suspicious but MAY be normal (large datasets). Analyze stdout before killing it:
+
+**Paginator loops forever** — repeated requests to the same URL or page:
+- dlt's auto-detected paginator can guess wrong and loop. Fix: set an explicit `"paginator"` in the resource config.
+- `OffsetPaginator`/`PageNumberPaginator` without `stop_after_empty_page=True` require `total_path` or `maximum_offset`/`maximum_page`, otherwise they loop forever.
+- `JSONResponseCursorPaginator` with wrong `cursor_path` → cursor never advances → infinite loop.
+
+**Silent retries look like a hang / HTTP 429 rate limits** — the pipeline may be retrying failed HTTP requests:
+- dlt **automatically retries HTTP 429 (Too Many Requests)** and respects `Retry-After` response headers — no custom retry code needed.
+- Default retry config: 5 attempts, exponential backoff (factor=1, max delay=300s), 60s timeout.
+- A 429 with a long `Retry-After` header can stall the pipeline for minutes — this is normal behaviour.
+- If the pipeline keeps hitting 429 even after retries, the API has strict rate limits. Tune in `.dlt/config.toml`:
+  ```toml
+  [runtime]
+  request_max_attempts = 10    # more retries (default: 5)
+  request_backoff_factor = 1.5 # steeper backoff so waits grow longer (default: 1)
+  ```
+  Do NOT lower `request_max_retry_delay` for rate limits — longer delays let the rate-limit window reset.
+- For faster failure **during debugging**, reduce retries instead:
+  ```toml
+  [runtime]
+  request_timeout = 15
+  request_max_attempts = 2
+  ```
+- Ref: https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api/advanced.md (timeouts and retries)
+
+### Pipeline runs slower than expected
+
+Each request returns new data and URL changes — this is a large dataset, not a hang. Use `.add_limit(N)` to cap pages during development. For rate-limit-induced slowdowns (429 + `Retry-After` stalls), see **Silent retries / HTTP 429 rate limits** above.
+
+**Can't tell which resource is stuck** in a multi-resource pipeline — switch to sequential extraction:
+```toml
+[extract]
+next_item_mode = "fifo"
+```
+This makes one resource complete fully before the next starts, making logs much easier to follow.
+Ref: https://dlthub.com/docs/reference/performance.md (extraction modes)
+
+### Pipeline succeeds but loads 0 rows
+
+Likely a wrong or missing `data_selector`. dlt auto-detects the data array in the response but can fail silently on complex/nested responses. Fix: explicitly set `data_selector` as a JSONPath to the array (e.g. `"data"`, `"results.items"`).
+
+### Incremental loading stops picking up new data
+
+Check the logs for `"Bind incremental on <resource_name>"` to confirm the incremental param was bound to the request. The stored cursor, the filter metrics and a missing cursor path are in `incremental-loading.md` of `troubleshoot-pipeline-run`.
+Ref: https://dlthub.com/docs/general-usage/incremental/troubleshooting.md
+
+
+## Post mortem debugging and trace
+You can inspect last pipeline run:
+
+```
+uv run dlthub -vv local pipeline trace <pipeline_name>
+```
+Shows config/secret resolution, step timing, failures.
+
+## Load packages
+Each pipeline run generated one or more load packages. Use trace tool to find their ids.
+
+```
+uv run dlthub -v local pipeline load-package <pipeline_name>             # most recent package
+uv run dlthub -v local pipeline load-package <pipeline_name> <load_id>   # specific package
+uv run dlthub local pipeline load-package <pipeline_name> <load_id> job <pattern>   # full error history of matching jobs, across retries
+```
+Shows package state, per-job details (table, file type, size, timing), and **error messages for failed jobs**, including jobs pending a retry. With `-v` also shows the tables and columns created at the destination.
+
+**A failed load job stays pending.** Since dlt 1.30, a job that fails on load is queued for retry, its package stays pending and the run raises `LoadClientJobTerminalRetry`. Read the job with `load-package` above. To recover a package that cannot load (retry, fail a job, abort), see `failed-loads.md` of `troubleshoot-pipeline-run`.
+
+```
+uv run dlthub local pipeline failed-jobs <pipeline_name>
+```
+Scans completed packages for failed jobs and displays error messages from the destination. It does not list a job that is pending a retry.
+
+### Inspecting raw load files
+
+A pipeline's working directory is `.dlt/state/<profile>/pipelines/<pipeline_name>/`. The profile is `dev` unless another one is pinned (`uv run dlthub profile info`). Completed packages are stored under `load/loaded/<load_id>/`, with job files in `completed_jobs/` and `failed_jobs/` subdirectories.
+
+File format depends on the destination:
+
+| Format | Default for | File extension |
+|---|---|---|
+| INSERT VALUES | duckdb, postgres, redshift, mssql | `.insert_values.gz` |
+| JSONL | bigquery, snowflake, filesystem | `.jsonl.gz` |
+| Parquet | motherduck, databricks, athena (also supported by duckdb, bigquery, snowflake, filesystem) | `.parquet` |
+| CSV | none (supported by filesystem, postgres, snowflake) | `.csv.gz` |
+
+Inspect gzipped files with `zcat`:
+```
+zcat .dlt/state/<profile>/pipelines/<pipeline_name>/load/loaded/<load_id>/completed_jobs/<file>.gz
+```
+Useful for verifying data transformations and debugging destination errors.
+
+## Clean up after debugging
+
+Before moving on, revert all debugging settings YOU introduced. Only revert what you changed — preserve any user settings that existed before.
+
+Checklist:
+- [ ] `.dlt/config.toml` — restore `log_level` to its previous value (e.g. `WARNING`). Remove `http_show_error_body`, `request_timeout`, `request_max_attempts` if you added them. Remove `[extract] next_item_mode` if you added it.
+- [ ] Pipeline script — remove `progress="log"` from `dlt.pipeline()` if you added it. Remove `.add_limit(N)` if you added it for debugging.
+
+Do NOT remove settings the user had before you started debugging.
+
+## Next steps
+
+- **Load successful** → use `validate-data` to inspect schema and data, or hand over to `explore-data` (data-exploration toolkit) to jump straight into charts and analysis
+- **Config/secrets missing** → check TOML sections, revisit `create-rest-api-pipeline` step 6b for credential setup
+- **No pipeline exists** → use `create-rest-api-pipeline` to scaffold one first
+- **The load fails on the destination** (credentials, types, names) and the destination has a destination toolkit → the known failures of its connection skill; offer the toolkit when it is not installed (`dlthub-router`)
