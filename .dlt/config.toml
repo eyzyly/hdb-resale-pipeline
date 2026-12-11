@@ -1,0 +1,30 @@
+# put your configuration values here
+
+[runtime]
+log_level="WARNING"  # the system log level of dlt
+# use the dlthub_telemetry setting to enable/disable anonymous usage data reporting, see https://dlthub.com/docs/reference/telemetry
+
+# --- HTTP retry / exponential backoff (see SPEC.md "Rate limiting") -------------------------
+# dlt's request client retries 429, 5xx, timeouts and connection errors, honours Retry-After
+# when the server sends it, and otherwise waits backoff_factor * 2**(attempt-1) seconds
+# (capped), so waits grow exponentially: ~2s, 4s, 8s, 16s, 32s ... across 8 attempts.
+request_max_attempts = 8
+request_backoff_factor = 2
+request_timeout = 60
+
+[normalize.parquet_normalizer]
+# emit _dlt_load_id for arrow/parquet data
+add_dlt_load_id = true
+
+[workspace.settings]
+name = "hdb-resale-pipeline"
+
+[sources.hdb_resale]
+# data.gov.sg dataset: "Resale flat prices based on registration date from Jan-2017 onwards"
+resource_id = "d_8b84c4ee58e3cfc0ece0d773c8ca6abc"
+
+[destination.filesystem]
+# Local parquet output. One deterministic file per month, so re-running a month overwrites
+# exactly that file (idempotent) and never touches other months. `{month}` is supplied in code.
+# bucket_url is set in hdb_resale_pipeline.py (HDB_OUTPUT_URL overrides; default ./data/out)
+layout = "{table_name}/month={month}/{table_name}.{ext}"

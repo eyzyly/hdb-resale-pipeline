@@ -85,3 +85,37 @@ toolkits:
         sha3_256: 487a598756dbf2ccf4958e9ad20095c0b96c942b2745f0af72f43c2f7c21a12a
     mcp_servers:
     - dlt-workspace-mcp
+  rest-api-pipeline:
+    version: 0.2.0
+    description: 'Build dlt pipelines for REST APIs: find a source, scaffold the pipeline,
+      add endpoints and incremental loading, debug it, validate the data and view
+      it in a report.'
+    tags:
+    - dlthub
+    - etl
+    - data-pipeline
+    - python
+    dependencies:
+    - init
+    workflow_entry_skill: find-source
+    installed_at: '2026-12-11T09:56:41.219119+00:00'
+    agent: claude
+    files:
+      .claude/skills/adjust-endpoint/SKILL.md:
+        sha3_256: fc1638d70c9b3253c6da92e48cd217d84858522676e00a5026b9f4732341c35f
+      .claude/skills/create-rest-api-pipeline/SKILL.md:
+        sha3_256: 288a04439e7443860fd9616addd4c4d32c1cd2d066d97617d962b2787906c3b3
+      .claude/skills/debug-pipeline/SKILL.md:
+        sha3_256: 5fca77f74bf253c8d3699effaad4cd04312eaac84504d08abf6a7c2025cfb5df
+      .claude/skills/find-source/SKILL.md:
+        sha3_256: 57fe567dc689fe7aa18e0d1b33b7248e2cacb0a2a1df3536322b62b37a186b3a
+      .claude/skills/new-endpoint/SKILL.md:
+        sha3_256: f19b563acfc312d17e438405a645aeae128b377ec8b27725256ad6d33b219cd8
+      .claude/skills/optimize-rest-api-performance/SKILL.md:
+        sha3_256: d2322c3339c96815afffe29162e3aacb65628c598e3bfd95f3089520a1c19a89
+      .claude/skills/validate-data/SKILL.md:
+        sha3_256: 7a050d2cdf7adfe2c1f8f18bc6595ed51523558de056b0c123bcc41ee61019c8
+      .claude/skills/view-data/SKILL.md:
+        sha3_256: c6bb6e5352fa0c3894eef9f61a5705712f65d28f52b896c99354b8544ca05ae0
+      .claude/rules/rest-api-pipeline-workflow.md:
+        sha3_256: 4c66d31342eb726e1165ac0bf1360dd173e103daaf2d8a4d2cfc47a2b737c8d1

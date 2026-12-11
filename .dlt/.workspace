@@ -1,0 +1,21 @@
+engine_version: 1
+environments:
+  prod:
+    default: true
+    strict_access: false
+    profiles:
+      prod:
+        data_access: write
+        default: true
+      access:
+        data_access: read
+        default: true
+      no-access:
+        data_access: none
+        default: true
+local_profiles:
+  dev:
+    data_access: write
+    default: true
+  tests:
+    data_access: write
