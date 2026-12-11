@@ -1,0 +1,88 @@
+# Schedule definition for the HDB resale ingestion (SPEC.md section 5).
+# Daily at 01:00 UTC = 09:00 Singapore. Not deployed by this repo; it is the definition.
+name: daily-hdb-resale
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:   # manual run / backfill: pick any month(s)
+    inputs:
+      months:
+        description: "Space-separated YYYY-MM list (default: current month, plus previous month on days 1-3)"
+        required: false
+        type: string
+
+# Never run two loads at once: they would write the same files. Queue instead of cancel.
+concurrency:
+  group: hdb-resale-ingest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # id-token: write   # enable for OIDC -> AWS role when HDB_OUTPUT_URL points at S3
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Production: set repo variable HDB_OUTPUT_URL=s3://<bucket>/hdb and assume an IAM role
+      # via OIDC. Unset = write ./data/out and publish it as a build artifact.
+      HDB_OUTPUT_URL: ${{ vars.HDB_OUTPUT_URL }}
+      # Optional higher rate limit; the API works without it.
+      SOURCES__HDB_RESALE__API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
+      RUNTIME__LOG_LEVEL: WARNING
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install (locked)
+        run: uv sync --frozen
+
+      - name: Unit tests (offline)
+        run: uv run pytest -q
+
+      - name: Decide months
+        id: months
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.months }}" ]; then
+            MONTHS="${{ inputs.months }}"
+          else
+            export TZ=Asia/Singapore
+            MONTHS="$(date +%Y-%m)"
+            # HDB publishes late corrections: for the first 3 days also refresh last month.
+            if [ "$(date +%d)" -le 3 ]; then
+              MONTHS="$(date -d "$(date +%Y-%m-01) -1 month" +%Y-%m) $MONTHS"
+            fi
+          fi
+          echo "months=$MONTHS" >> "$GITHUB_OUTPUT"
+
+      - name: Ingest (retry whole run up to 3x on failure)
+        run: |
+          set -uo pipefail
+          for m in ${{ steps.months.outputs.months }}; do
+            for attempt in 1 2 3; do
+              if uv run python hdb_resale_pipeline.py --month "$m"; then break; fi
+              if [ "$attempt" -eq 3 ]; then echo "::error::ingest failed for $m"; exit 1; fi
+              sleep $((attempt * 60))   # outer backoff on top of per-request backoff
+            done
+          done
+
+      - name: Schema drift report (warning only)
+        if: always()
+        run: uv run python scripts/check_schema_drift.py || true
+
+      - name: Publish parquet artifact
+        if: env.HDB_OUTPUT_URL == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: hdb-resale-parquet
+          path: data/out/hdb_resale/resale_flat_prices/
+          retention-days: 14
+
+      # Failure alerting: a failed scheduled run emails the workflow owner by default.
+      # Hook point for Slack/PagerDuty: add a final step with `if: failure()`.
