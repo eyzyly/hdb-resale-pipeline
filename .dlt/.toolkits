@@ -1,0 +1,87 @@
+engine_version: 1
+toolkits:
+  local-workspace:
+    version: 0.3.0
+    description: Declare, run, debug and test dlt jobs on this machine, set up environments
+      and job profiles, harden a workspace and prepare it for deployment. init and
+      the platform toolkits depend on it.
+    tags:
+    - dlthub
+    - jobs
+    - local
+    - testing
+    - deployment
+    installed_at: '2026-12-11T09:41:05.835831+00:00'
+    agent: claude
+    files:
+      .claude/skills/configure-job-profiles/SKILL.md:
+        sha3_256: bece2725739d051ee0ba7650da28ecc374d7cf0163db66032bd081d24e31841e
+      .claude/skills/configure-job-profiles/check_destination.py:
+        sha3_256: 5564cfdd432b0a55860226b94b05b88d8023ea2e73fe11dd6210de1fbf8cd6dd
+      .claude/skills/define-and-debug-jobs-locally/SKILL.md:
+        sha3_256: 7ef787b5034343eae9bed9b7384b61ee9c4358d8cb3caa9a6ac3bbbd9090e290
+      .claude/skills/define-and-debug-jobs-locally/refresh-runs.md:
+        sha3_256: 807a389b972427b8e92019c7260618f5397e52012185a247204e220fd894b2cd
+      .claude/skills/harden-workspace/SKILL.md:
+        sha3_256: f24d295f524cf84df62d6ab5c4620a303e2102aba200a178fb80ee16995f2bd7
+      .claude/skills/prepare-deployment/SKILL.md:
+        sha3_256: 8de3889b0c6664a4276572bb8ec4e952c2c0385e48bd966da6d53d65fc590076
+      .claude/skills/setup-environment/SKILL.md:
+        sha3_256: ccb04a09d25cc860a27ce70d9f454d74a00a4b0c8fdd0a5b8875636a541041a8
+      .claude/skills/test-jobs-locally/SKILL.md:
+        sha3_256: 930ce9f173d71e73200d75aa7bc7a557c173396ca8e155a1274fbf7f85472ddb
+      .claude/skills/test-jobs-locally/test-patterns.md:
+        sha3_256: 48aed2691d0c65ee2c688e028f31e4805a053513f82af2a4a641fe73dea2f9be
+      .claude/rules/local-workspace-jobs.md:
+        sha3_256: d266f3cdb269d69c019f71f32892108e2957e2b882ef2801130d94f240f97c27
+  init:
+    version: 0.2.3
+    description: Shared rules, the workspace with its profiles and environments, secrets
+      handling, troubleshooting and the workspace MCP server used by the other dlthub
+      toolkits.
+    tags:
+    - dlthub
+    - init
+    - rules
+    - secrets
+    - profiles
+    - mcp
+    dependencies:
+    - local-workspace
+    installed_at: '2026-12-11T09:41:05.854666+00:00'
+    agent: claude
+    files:
+      .claude/skills/create-and-update-verified-source/SKILL.md:
+        sha3_256: c4ea45c10a2cc154a5d92f79f26b45b3694b44785391ce255d8f35209a7a41c9
+      .claude/skills/dlthub-router/SKILL.md:
+        sha3_256: 3d2828574e7fef94a2d5066e19549bcee611e972662b89e9303ad3859a9a2786
+      .claude/skills/setup-profiles/SKILL.md:
+        sha3_256: 6115c32137bd5272c38fdbc881088f0ca3e823b8356f6e708331c33f723474bb
+      .claude/skills/setup-secrets/SKILL.md:
+        sha3_256: 30bf712854efdf5922b76eb75c298d204b910daaf4d513c3b1cf14dd1eb5fb18
+      .claude/skills/setup-secrets/cli-reference.md:
+        sha3_256: b3aed4466ecb84770e11176b5b07b109093c72808c44b73d02c5cd789af86c97
+      .claude/skills/troubleshoot-pipeline-run/SKILL.md:
+        sha3_256: 2f9a26ccea6a611b36d2cc6bef52105a0ab53635594a6ed2114865270afdd2fa
+      .claude/skills/troubleshoot-pipeline-run/config-and-profiles.md:
+        sha3_256: 8f192f71f84468d88738e9899c8c78ce5ebea965436a0d05dd951bd501b39409
+      .claude/skills/troubleshoot-pipeline-run/duplicates-and-merge.md:
+        sha3_256: 015e2ca53d1a107b510e56f222144083369f0b72c9c9a77030a8201362fd4377
+      .claude/skills/troubleshoot-pipeline-run/failed-loads.md:
+        sha3_256: d78d09be9aa390aa8b1759e371db17fef7971724c08fe7557c95170dc6def2ec
+      .claude/skills/troubleshoot-pipeline-run/incremental-loading.md:
+        sha3_256: 893f91082ed50439877c8b994ffbef1adac5c21e35874d72cf29c5598fc92848
+      .claude/skills/troubleshoot-pipeline-run/inspect-the-run.md:
+        sha3_256: 76f88dfa1d269fd5616508f5653ed0cecc291cb643b167ef3e70fda9694be15c
+      .claude/skills/troubleshoot-pipeline-run/schema-and-types.md:
+        sha3_256: 0bea94c85d0b72bfd3b966f13629de61e4010f63b29ff4e1f65c9226f9a0c281
+      .claude/skills/troubleshoot-pipeline-run/slow-or-stuck.md:
+        sha3_256: 6e173fe464fc7ed43c0f55a8cbeedc0878a75ea887ac908a2b22ded5c9e0b35c
+      .claude/skills/troubleshoot-verified-source/SKILL.md:
+        sha3_256: 116cc9dc1ec6108ed2a2f39f2a1ab97ad0e302e8ca8deecad8061237d8535e2d
+      .claudeignore:
+        sha3_256: 1aa4dc9286dd219dcb55399f388c5ee1f940ab5e399a42b644d488cba57a9ec0
+      .claude/rules/init-dlthub-workspace.md:
+        sha3_256: 487a598756dbf2ccf4958e9ad20095c0b96c942b2745f0af72f43c2f7c21a12a
+    mcp_servers:
+    - dlt-workspace-mcp
