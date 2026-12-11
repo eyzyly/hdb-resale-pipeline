@@ -1,0 +1,185 @@
+version: 2
+version_hash: uz+l7g9D0VACx+mB5CD4Vqj9Kt1sIFWlWG9cKqdj5o0=
+engine_version: 11
+name: hdb_resale
+tables:
+  _dlt_version:
+    columns:
+      version:
+        data_type: bigint
+        nullable: false
+        description: Numeric version of the schema, incremented on each schema change
+      engine_version:
+        data_type: bigint
+        nullable: false
+        description: Version of the dlt schema engine that created this schema
+      inserted_at:
+        data_type: timestamp
+        nullable: false
+        description: Timestamp when this schema version was stored
+      schema_name:
+        data_type: text
+        nullable: false
+        description: Name of the schema
+      version_hash:
+        data_type: text
+        nullable: false
+        description: Unique hash of the schema content, used to detect changes
+      schema:
+        data_type: text
+        nullable: false
+        description: JSON representation of the complete schema definition
+    write_disposition: skip
+    resource: _dlt_version
+    description: Created by DLT. Tracks schema updates
+  _dlt_loads:
+    columns:
+      load_id:
+        data_type: text
+        nullable: false
+        precision: 64
+        description: Unique identifier of the load operation
+      schema_name:
+        data_type: text
+        nullable: true
+        description: Name of the schema associated with this load
+      status:
+        data_type: bigint
+        nullable: false
+        description: Status of the load operation (0 = success)
+      inserted_at:
+        data_type: timestamp
+        nullable: false
+        description: Timestamp when the load was completed
+      schema_version_hash:
+        data_type: text
+        nullable: true
+        description: Hash of the schema version used during this load
+    write_disposition: skip
+    resource: _dlt_loads
+    description: Created by DLT. Tracks completed loads
+  resale_flat_prices:
+    columns:
+      _id:
+        data_type: bigint
+        nullable: false
+        primary_key: true
+      resale_price:
+        data_type: double
+      floor_area_sqm:
+        data_type: double
+      lease_commence_date:
+        data_type: bigint
+      month:
+        data_type: text
+        nullable: true
+      town:
+        data_type: text
+        nullable: true
+      flat_type:
+        data_type: text
+        nullable: true
+      block:
+        data_type: text
+        nullable: true
+      street_name:
+        data_type: text
+        nullable: true
+      storey_range:
+        data_type: text
+        nullable: true
+      flat_model:
+        data_type: text
+        nullable: true
+      remaining_lease:
+        data_type: text
+        nullable: true
+      _dlt_load_id:
+        data_type: text
+        nullable: false
+      _dlt_id:
+        data_type: text
+        nullable: false
+        unique: true
+        row_key: true
+    write_disposition: append
+    schema_contract:
+      tables: evolve
+      columns: evolve
+      data_type: freeze
+    file_format: parquet
+    resource: resale_flat_prices
+    x-normalizer:
+      seen-data: true
+  _dlt_pipeline_state:
+    columns:
+      version:
+        data_type: bigint
+        nullable: false
+        description: Numeric version of the pipeline state
+      engine_version:
+        data_type: bigint
+        nullable: false
+        description: Version of the dlt state engine
+      pipeline_name:
+        data_type: text
+        nullable: false
+        description: Name of the pipeline this state belongs to
+      state:
+        data_type: text
+        nullable: false
+        description: Compressed JSON representation of the pipeline state
+      created_at:
+        data_type: timestamp
+        nullable: false
+        description: Timestamp when this state was created
+      version_hash:
+        data_type: text
+        nullable: true
+        description: Hash of the state content, used to detect changes
+      _dlt_load_id:
+        data_type: text
+        nullable: false
+        precision: 64
+        description: Load identifier linking this row to its load operation
+      _dlt_id:
+        data_type: text
+        nullable: false
+        unique: true
+        row_key: true
+    write_disposition: append
+    file_format: preferred
+    resource: _dlt_pipeline_state
+    x-normalizer:
+      seen-data: true
+settings:
+  detections:
+  - iso_timestamp
+  default_hints:
+    not_null:
+    - _dlt_id
+    - _dlt_root_id
+    - _dlt_parent_id
+    - _dlt_list_idx
+    - _dlt_load_id
+    parent_key:
+    - _dlt_parent_id
+    root_key:
+    - _dlt_root_id
+    unique:
+    - _dlt_id
+    row_key:
+    - _dlt_id
+  schema_contract:
+    tables: evolve
+    columns: evolve
+    data_type: freeze
+normalizers:
+  names: snake_case
+  json:
+    module: dlt.common.normalizers.json.relational
+    config:
+      max_nesting: 0
+previous_hashes:
+- l0+Am8ZwGOI7grIwVoChFWvwEJVlP4fGtKZ6Ne8NXH0=
+- ldBMNJ5/pKNqmVrFODDItIAk1RwUP5TLqMdlwVb9qPY=
