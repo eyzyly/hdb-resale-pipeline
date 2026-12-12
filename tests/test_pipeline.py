@@ -160,6 +160,29 @@ def test_type_change_fails_loudly(api, tmp_path):
     assert parquet(tmp_path, "2024-01").read_bytes() == before  # good file untouched
 
 
-def test_rejects_bad_month():
-    with pytest.raises(SystemExit):
-        mod.main(["--month", "2024-13"])
+@pytest.mark.parametrize("bad", ["2010-01", "2016-12", "2024-13", "2024-1", "24-01", "", "2024-01-01", "abcd-ef"])
+def test_rejects_invalid_months(bad):
+    with pytest.raises(ValueError):
+        mod.validate_month(bad)
+    with pytest.raises(SystemExit) as exc:
+        mod.main(["--month", bad, "--check"])
+    assert exc.value.code == 2
+
+
+def test_rejects_future_month():
+    nxt = mod.pendulum.now("Asia/Singapore").add(months=1).format("YYYY-MM")
+    with pytest.raises(ValueError, match="future"):
+        mod.validate_month(nxt)
+
+
+@pytest.mark.parametrize("ok", ["2017-01", "2024-01"])
+def test_accepts_valid_months(ok):
+    assert mod.validate_month(ok) == ok
+    assert mod.main(["--month", ok, "--check"]) == 0
+    assert mod.validate_month(mod.pendulum.now("Asia/Singapore").format("YYYY-MM"))
+
+
+def test_run_never_calls_api_for_invalid_month(api):
+    with pytest.raises(Exception):
+        mod.run("2010-01")
+    assert api.requests == []  # failed before any network request

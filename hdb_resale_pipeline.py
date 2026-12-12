@@ -34,6 +34,29 @@ BASE_URL = "https://data.gov.sg/api/action/"
 # paginator below still follows `total` in case a month ever exceeds one page.
 PAGE_SIZE = 5000
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+# The dataset starts at 2017-01 ("Resale flat prices based on registration date from
+# Jan-2017 onwards"). Earlier months exist in other datasets and would silently return 0 rows.
+MIN_MONTH = "2017-01"
+
+
+def validate_month(month: str) -> str:
+    """Return `month` if it is a real, loadable month; raise ValueError otherwise.
+
+    Valid = `YYYY-MM`, not before MIN_MONTH, not after the current month (Asia/Singapore).
+    A bad month must fail loudly: an empty API result is otherwise indistinguishable from
+    "not published yet" and a scheduled job would report success having loaded nothing.
+    """
+    if not isinstance(month, str) or not MONTH_RE.match(month):
+        raise ValueError(f"month must be YYYY-MM (e.g. 2024-01), got {month!r}")
+    current = pendulum.now("Asia/Singapore").format("YYYY-MM")
+    if month < MIN_MONTH:  # zero-padded YYYY-MM compares correctly as a string
+        raise ValueError(
+            f"month {month} is before {MIN_MONTH}: this dataset only contains "
+            f"transactions from {MIN_MONTH} onwards"
+        )
+    if month > current:
+        raise ValueError(f"month {month} is in the future (current month is {current})")
+    return month
 
 # Schema-drift policy (SPEC.md "Schema drift"):
 #  - new column  -> evolve: it is loaded and shows up as a diff against the committed schema
@@ -56,8 +79,7 @@ def hdb_resale_source(
         api_key: Optional data.gov.sg API key (higher rate limits). Auto-loaded from
             secrets.toml; the API works without it.
     """
-    if not MONTH_RE.match(month):
-        raise ValueError(f"month must be YYYY-MM, got {month!r}")
+    validate_month(month)
 
     client: dict[str, Any] = {"base_url": BASE_URL}
     if api_key:
@@ -189,13 +211,22 @@ def run(month: str) -> int:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Load HDB resale flat prices for one month.")
     parser.add_argument(
+        "--check",
+        action="store_true",
+        help="only validate --month (used by the workflow to vet every input first), then exit",
+    )
+    parser.add_argument(
         "--month",
         help="YYYY-MM to load (default: current month, Asia/Singapore)",
         default=pendulum.now("Asia/Singapore").format("YYYY-MM"),
     )
     args = parser.parse_args(argv)
-    if not MONTH_RE.match(args.month):
-        parser.error(f"--month must be YYYY-MM, got {args.month!r}")
+    try:
+        validate_month(args.month)
+    except ValueError as e:
+        parser.error(str(e))  # prints the reason and exits with status 2
+    if args.check:
+        return 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     run(args.month)
     return 0

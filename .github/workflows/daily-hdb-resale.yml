@@ -71,6 +71,12 @@ jobs:
               MONTHS="$(date -d "$(date +%Y-%m-01) -1 month" +%Y-%m) $MONTHS"
             fi
           fi
+          # Validate EVERY month before loading any (2017-01 .. current month, YYYY-MM), so a
+          # typo in a backfill list fails here with a clear message, not halfway through.
+          for m in $MONTHS; do
+            uv run python hdb_resale_pipeline.py --month "$m" --check \
+              || { echo "::error::invalid month '$m': must be YYYY-MM between 2017-01 and the current month"; exit 1; }
+          done
           echo "months=$MONTHS" >> "$GITHUB_OUTPUT"
 
       - name: Ingest (retry whole run up to 3x on failure)
