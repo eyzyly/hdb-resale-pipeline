@@ -1,0 +1,36 @@
+# CI checks: runs the offline test suite on every push to main and every pull request.
+# Deliberately separate from daily-hdb-resale.yml, so tests never gate or delay the daily load,
+# and the daily job never spends time on tests.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch/PR supersedes the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install (locked)
+        run: uv sync --frozen
+
+      # Offline: a local fake data.gov.sg server, no network, no secrets.
+      - name: Unit tests
+        run: uv run pytest -q

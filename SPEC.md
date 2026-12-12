@@ -189,8 +189,9 @@ Implemented as comments in `hdb_resale_pipeline.py` (`run()`), summarised here.
 
 `uv run pytest` runs offline against a local fake API: multi-page pagination, 429 backoff,
 idempotent re-run with other months untouched, empty-month no-clobber, new-column evolution,
-type-change failure, and input validation. Tests run in CI as a separate job; they deliberately do not gate the daily ingest, so a
-flaky test can never stop the load. The 429 test runs without `Retry-After` (as the real API
+type-change failure, and input validation. Tests run in their own CI workflow (`.github/workflows/ci.yml`, on every push to `main`
+and every pull request), fully decoupled from the daily ingest: a failing or flaky test can
+never stop the load, and the daily job spends no time on tests. The 429 test runs without `Retry-After` (as the real API
 behaves) and asserts the waits grow; the type-change test asserts the run fails and the
 existing file is left byte-for-byte untouched.
 

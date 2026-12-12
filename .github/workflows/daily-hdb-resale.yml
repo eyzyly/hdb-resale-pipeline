@@ -22,19 +22,6 @@ permissions:
   # id-token: write   # enable for OIDC -> AWS role when HDB_OUTPUT_URL points at S3
 
 jobs:
-  # Tests run in parallel and do NOT gate the ingest: a flaky test must never stop the daily load.
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - run: uv sync --frozen
-      - name: Unit tests (offline)
-        run: uv run pytest -q
-
   ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 30
