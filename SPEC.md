@@ -9,9 +9,9 @@ parquet, ready for idempotent loading into Snowflake.
 |---|---|
 | Dataset | "Resale flat prices based on registration date from Jan-2017 onwards" (`d_8b84c4ee58e3cfc0ece0d773c8ca6abc`) |
 | Endpoint | `GET https://data.gov.sg/api/action/datastore_search` with `resource_id`, `filters={"month":"YYYY-MM"}`, `limit`, `offset` |
-| Auth | None required. Optional `x-api-key` (secret `sources.hdb_resale.api_key`) for higher rate limits |
+| Auth | None required. Optional `x-api-key` header (documented by data.gov.sg; secret `sources.hdb_resale.api_key`) for higher rate limits |
 | Grain | One row per transaction; `_id` (int) is the stable row id and is the primary key |
-| Volume | ~2-3k rows per month; a month is 3 pages of 1000 |
+| Volume | ~2-3k rows per month; page size 5000, so **one request per month** |
 | Unit of work | **One month.** A run is `python hdb_resale_pipeline.py --month YYYY-MM` |
 
 Response envelope: `{"success": true, "result": {"records": [...], "total": N, "_links": {...}}}`.
@@ -48,17 +48,42 @@ double; `lease_commence_date`, `_id` -> bigint. `remaining_lease` stays text ("5
 months").
 
 ### Pagination
-Explicit offset paginator (`limit=1000`, `offset`, `total_path=result.total`). It stops when
-`offset >= total` or on an empty page. It is explicit on purpose: auto-detected paginators
+Explicit offset paginator (`limit=5000`, `offset`, `total_path=result.total`). It stops when
+`offset >= total` or on an empty page. 5000 rows/page was verified to be accepted by the API
+(the docs state no maximum), and the paginator still follows `total` if a month ever outgrows
+one page. It is explicit on purpose: auto-detected paginators
 can loop forever in unattended runs.
 
 ### Rate limiting and retries
-Two layers:
-1. **Per request (dlt HTTP client).** Retries HTTP 429, 5xx, timeouts and connection errors
+data.gov.sg limits the datastore search API per 10-second fixed window, by key tier
+(per the official API Rate Limits page):
+
+| Tier | Datastore Search |
+|---|---|
+| No API key | 4 requests / 10s |
+| Developer key | 8 requests / 10s |
+| Production key | 20 requests / 10s |
+
+Exceeding it returns HTTP 429. Observed against the live API (no key): 4 requests succeed,
+the next ones return 429 **with no `Retry-After` header**, so the client cannot be told how
+long to wait and must back off by itself.
+
+Request budget: one month = 1 request. The default run is 1 request; on days 1-3 (two
+months) it is 2, spaced 11s apart by the workflow. A 10-month backfill is 10 requests over
+~2 minutes. All of it fits the **no-key** tier, so the API key is optional: it only adds
+headroom. Code is identical for every tier; the key is picked up from config and sent as
+`x-api-key`. (Not tested live: I had no key, and the server silently ignores an invalid one.)
+
+Three layers:
+1. **Pacing.** One request per month and an 11s gap between months keep the run under the
+   4 / 10s window instead of relying on errors.
+2. **Per request (dlt HTTP client).** Retries HTTP 429, 5xx, timeouts and connection errors
    up to `request_max_attempts=8`, waiting `request_backoff_factor * 2^(attempt-1)` seconds
-   (exponential, capped), and **honours `Retry-After`** when the server sends it.
-   Configured in `.dlt/config.toml`, tested against a fake server that returns 429s.
-2. **Per run (scheduler).** The workflow re-runs a failed month up to 3 times with a
+   (2, 4, 8, 16, ... capped), and honours `Retry-After` if a server ever sends one. Since
+   the 10s window is fixed, a throttled call succeeds by the 3rd-4th retry (cumulative
+   2+4+8 = 14s). Configured in `.dlt/config.toml`; a test proves the waits double against a
+   fake server that 429s without `Retry-After`.
+3. **Per run (scheduler).** The workflow re-runs a failed month up to 3 times with a
    60s/120s outer backoff, for outages longer than the per-request budget.
 
 HTTP 200 with `"success": false` is treated as a failure (it would otherwise look like an
@@ -115,8 +140,8 @@ yields the same end state:
 2. **Landing file:** deterministic path `.../month=YYYY-MM/resale_flat_prices.parquet`.
    A re-run overwrites that one file; other months are untouched. Write disposition is
    `append` on this fixed path: `replace` would delete every month's file.
-   Verified: running 2024-01 twice leaves one file with the same 2,621 unique `_id`s;
-   running 2024-02 does not touch 2024-01.
+   Verified on the live API: running 2024-01 twice leaves one file with 2,621 rows and
+   2,621 unique `_id`s; running 2024-02 does not touch 2024-01.
 3. **Warehouse:** `MERGE ... ON _id` (or delete-month-then-insert in a transaction), so a
    retry or a repeated COPY never duplicates rows.
 
@@ -125,6 +150,8 @@ Caveats, stated honestly:
   and `_dlt_id` (lineage columns) per run. Downstream keys on `_id`, never `_dlt_id`.
 - A month that returns 0 rows writes nothing, so an existing file is never replaced by an
   empty one. If HDB ever retracts an entire month, that needs a manual decision.
+- dlt also writes one small metadata file per run into `_dlt_loads/` beside the data, so
+  that folder grows by a file per run. The data files do not.
 - Local overwrite is not atomic against concurrent readers. The workflow's `concurrency`
   group prevents concurrent writers; object stores (S3) overwrite objects atomically.
 
@@ -158,7 +185,10 @@ Implemented as comments in `hdb_resale_pipeline.py` (`run()`), summarised here.
 
 `uv run pytest` runs offline against a local fake API: multi-page pagination, 429 backoff,
 idempotent re-run with other months untouched, empty-month no-clobber, new-column evolution,
-type-change failure, and input validation. Tests also run in CI before each ingest.
+type-change failure, and input validation. Tests run in CI as a separate job; they deliberately do not gate the daily ingest, so a
+flaky test can never stop the load. The 429 test runs without `Retry-After` (as the real API
+behaves) and asserts the waits grow; the type-change test asserts the run fails and the
+existing file is left byte-for-byte untouched.
 
 ## 9. Assumptions and trade-offs
 
