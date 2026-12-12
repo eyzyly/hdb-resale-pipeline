@@ -28,7 +28,11 @@ from dlt.sources.rest_api import RESTAPIConfig, rest_api_resources
 logger = logging.getLogger("hdb_resale")
 
 BASE_URL = "https://data.gov.sg/api/action/"
-PAGE_SIZE = 1000  # datastore_search caps `limit` at 32000; 1000 keeps pages small and retryable
+# Rate-limit budget: without an API key the datastore allows 4 requests / 10s (8 with a
+# developer key, 20 with a production key). A month is ~2-3k rows, so 5000 rows/page means
+# ONE request per month. 5000 was verified to be accepted; the docs state no maximum, so the
+# paginator below still follows `total` in case a month ever exceeds one page.
+PAGE_SIZE = 5000
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 # Schema-drift policy (SPEC.md "Schema drift"):
