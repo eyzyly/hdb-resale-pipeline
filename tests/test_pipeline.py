@@ -2,11 +2,13 @@
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import pyarrow.parquet as pq
 import pytest
+from dlt.pipeline.exceptions import PipelineStepFailed
 
 import hdb_resale_pipeline as mod
 
@@ -25,12 +27,14 @@ def make_rows(month: str, n: int, extra: dict | None = None, price_type=str):
 
 
 class FakeApi:
-    """Serves datastore_search; `fail_first` 429s (with Retry-After: 0) before answering."""
+    """Serves datastore_search; `fail_first` 429s (Retry-After optional) before answering."""
 
     def __init__(self):
         self.rows: dict[str, list] = {}
         self.fail_first = 0
+        self.retry_after: str | None = "0"  # None = omit the header, like data.gov.sg does
         self.requests: list[dict] = []
+        self.times: list[float] = []
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -40,10 +44,12 @@ class FakeApi:
             def do_GET(self):
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 outer.requests.append(q)
+                outer.times.append(time.monotonic())
                 if outer.fail_first > 0:
                     outer.fail_first -= 1
                     self.send_response(429)
-                    self.send_header("Retry-After", "0")
+                    if outer.retry_after is not None:
+                        self.send_header("Retry-After", outer.retry_after)
                     self.end_headers()
                     return
                 month = json.loads(q["filters"])["month"]
@@ -100,6 +106,20 @@ def test_retries_429_with_backoff(api, tmp_path):
     assert len(api.requests) >= 4  # 3 throttled + at least one success
 
 
+def test_exponential_backoff_without_retry_after(api, tmp_path, monkeypatch):
+    """data.gov.sg sends NO Retry-After on 429, so the exponential wait is all we have."""
+    monkeypatch.setenv("RUNTIME__REQUEST_BACKOFF_FACTOR", "0.1")  # waits ~0.1, 0.2, 0.4, 0.8s
+    api.rows["2024-01"] = make_rows("2024-01", 5)
+    api.retry_after = None
+    api.fail_first = 4
+    assert mod.run("2024-01") == 5
+    gaps = [b - a for a, b in zip(api.times, api.times[1:])]
+    assert len(gaps) >= 4
+    # waits double each time (0.1 -> 0.2 -> 0.4 -> 0.8s), so they must be strictly increasing
+    assert gaps[0] < gaps[1] < gaps[2] < gaps[3], gaps
+    assert gaps[3] >= 0.6, gaps  # the last throttled retry waited ~0.8s, not ~0
+
+
 def test_idempotent_rerun_and_other_months_untouched(api, tmp_path):
     api.rows["2024-01"] = make_rows("2024-01", 15)
     api.rows["2024-02"] = make_rows("2024-02", 7)
@@ -134,8 +154,10 @@ def test_type_change_fails_loudly(api, tmp_path):
     mod.run("2024-01")
     api.rows["2024-01"] = make_rows("2024-01", 5)
     api.rows["2024-01"][0]["resale_price"] = "not-a-number"
-    with pytest.raises(Exception):
+    before = parquet(tmp_path, "2024-01").read_bytes()
+    with pytest.raises(PipelineStepFailed):
         mod.run("2024-01")
+    assert parquet(tmp_path, "2024-01").read_bytes() == before  # good file untouched
 
 
 def test_rejects_bad_month():
