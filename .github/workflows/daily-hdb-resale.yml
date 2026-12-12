@@ -1,4 +1,4 @@
-# Schedule definition for the HDB resale ingestion (SPEC.md section 5).
+# Schedule definition for the HDB resale ingestion (SPEC.md section 3).
 # Daily at 01:00 UTC = 09:00 Singapore. Not deployed by this repo; it is the definition.
 name: daily-hdb-resale
 
@@ -22,6 +22,19 @@ permissions:
   # id-token: write   # enable for OIDC -> AWS role when HDB_OUTPUT_URL points at S3
 
 jobs:
+  # Tests run in parallel and do NOT gate the ingest: a flaky test must never stop the daily load.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Unit tests (offline)
+        run: uv run pytest -q
+
   ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -42,15 +55,14 @@ jobs:
       - name: Install (locked)
         run: uv sync --frozen
 
-      - name: Unit tests (offline)
-        run: uv run pytest -q
-
       - name: Decide months
         id: months
+        env:
+          MONTHS_INPUT: ${{ inputs.months }}   # via env, not interpolated into the script
         run: |
           set -euo pipefail
-          if [ -n "${{ inputs.months }}" ]; then
-            MONTHS="${{ inputs.months }}"
+          if [ -n "$MONTHS_INPUT" ]; then
+            MONTHS="$MONTHS_INPUT"
           else
             export TZ=Asia/Singapore
             MONTHS="$(date +%Y-%m)"
@@ -64,7 +76,11 @@ jobs:
       - name: Ingest (retry whole run up to 3x on failure)
         run: |
           set -uo pipefail
+          first=1
           for m in ${{ steps.months.outputs.months }}; do
+            # Pace months: no-key limit is 4 requests / 10s (fixed window). One month = one
+            # request, so an 11s gap keeps backfills under the limit without relying on 429s.
+            if [ "$first" -eq 0 ]; then sleep 11; fi; first=0
             for attempt in 1 2 3; do
               if uv run python hdb_resale_pipeline.py --month "$m"; then break; fi
               if [ "$attempt" -eq 3 ]; then echo "::error::ingest failed for $m"; exit 1; fi
