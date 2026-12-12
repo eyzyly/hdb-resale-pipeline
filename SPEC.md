@@ -93,6 +93,9 @@ empty result).
 
 - **Schedule:** `.github/workflows/daily-hdb-resale.yml`, cron `0 1 * * *` (09:00 SGT). Any
   scheduler would do (Airflow, cron, dltHub jobs); the contract is just "run the CLI daily".
+- **Valid months:** `YYYY-MM`, from 2017-01 (where the dataset starts) up to the current
+  Singapore month. Enforced by `validate_month()` in the script and by the workflow's
+  up-front check.
 - **Which months:** current Singapore month; on days 1-3 also the previous month, because
   corrections and late registrations land around month boundaries. Re-loading is free
   because the load is idempotent.
@@ -163,6 +166,7 @@ Caveats, stated honestly:
 | Partial pagination (crash mid-way) | Nothing is loaded: the load step only starts after a full extract; the file is not touched |
 | API returns `success:false` | Run fails |
 | Duplicate trigger (manual + cron) | Serialised by `concurrency`; second run overwrites the same file with the same data |
+| Invalid month (not `YYYY-MM`, before 2017-01, or in the future) | Rejected before any API call: the workflow vets every requested month first (`--check`) and fails with an `::error::` annotation, so a bad backfill list loads nothing. Without this a pre-2017 month returned 0 rows and the run looked green |
 | Month not published yet | Warning, exit 0, no file |
 | Type drift | Run fails, baseline unchanged |
 
