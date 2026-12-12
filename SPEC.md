@@ -2,6 +2,7 @@
 
 Daily, unattended ingestion of HDB resale transactions from data.gov.sg into month-partitioned
 parquet, ready for idempotent loading into Snowflake.
+This implementation can only extract data from Jan-2017 onwards.
 
 ## 1. Scope and source
 
